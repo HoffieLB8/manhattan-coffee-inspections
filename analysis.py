@@ -1,9 +1,24 @@
 # Run with: streamlit run analysis.py
+#
+#[DEPLOY]
+# Link: https://manhattan-coffee-inspections-6278qkwtwpjccmlr5yayt3.streamlit.app/
+#
+# Files, I only put analysis.py and the data folder in the GitHub repo,
+# and kept the CSV inside data/ with the exact same name,
+# since Streamlit's servers run Linux where capital letters in file names
+# matter. The data path is built from the folder this file is in
+# (APP_FOLDER), because when I ran it from VS Code it looked in the wrong
+# folder. That way it finds the CSV on my computer, on the server, or on
+# anyone else's computer.
+# Dependencies, I didn't need a requirements.txt. Streamlit Cloud already
+# installs Streamlit, and pandas and pydeck get installed along with it. My
+# charts use st.bar_chart and st.scatter_chart instead of Matplotlib, so
+# nothing else is needed. The repo is public for Streamlit's free hosting.
 """
 Name: Landon Hofmeister
 CS230: Section 5
 Data: Manhattan coffee shop inspection violations
-URL: (add after deploying to Streamlit Cloud)
+URL: https://manhattan-coffee-inspections-6278qkwtwpjccmlr5yayt3.streamlit.app/
 
 Description: An app for a new Manhattan resident who drinks a lot of
 coffee and wants to know which coffee shops near them are clean before
