@@ -30,7 +30,9 @@ violations per shop, and which shops in one neighborhood scored at or
 under a score I pick.
 
 AI used: Claude (Anthropic) one feature at a time, and Gemini (Google) to
-try a select all option I didn't keep. I tested and commented it all myself.
+try a select all option I didn't keep. Before submitting, I had Claude grade
+the whole project in a separate chat, and the bugs it found are noted where
+I fixed them. I tested all of it myself and checked the numbers in Excel.
 Other references:
 CS230 lectures 5, 6, 7, 10, 11, 12, 13, 14, 15, and 17
 (https://bi3mer.github.io/lectures/cs230/)
@@ -146,6 +148,14 @@ COLUMN_LABELS = {
 # Question 3 table.
 # hide_index=True hides the shop ID numbers (camis), which mean nothing to a
 # user. Its an option from the st.dataframe docs.
+# Example, say data has two shops, INERRO with a score of 82 and JOE COFFEE
+# COMPANY with a score of 4. show_shops(data, ascending=True) goes,
+#   data[...] keeps only dba, neighborhood, score, violations, critical
+#   sort_values("score", ascending=True) puts 4 before 82, so JOE COFFEE
+#   COMPANY is on top
+#   rename changes the headers to Shop, Neighborhood, Score, Violations,
+#   and Critical violations, and st.dataframe shows it
+# With the default ascending=False it flips, and INERRO with 82 is on top.
 def show_shops(data, sort_by="score", ascending=False):
     table = data[list(COLUMN_LABELS.keys())]  # just the 5 columns I want
     table = table.sort_values(sort_by, ascending=ascending)
@@ -161,18 +171,20 @@ def show_shops(data, sort_by="score", ascending=False):
 # Starbucks was still split into Starbucks with 111 shops, Starbucks Coffee
 # with 32, and Starbucks Coffee Company with 3. I noticed they all start
 # with Starbucks, so I had AI write make_chain below, and Starbucks went to
-# 151. Then a review of my app found 3 Dunkin shops still split off,
-# because rstrip only took a ' off the end, and in "DUNKIN' DONUTS" its in
-# the middle. I patched that with one more replace line, but by then the
-# function had three special cases just for apostrophes, so I rewrote it
-# myself in a simpler way.
+# 151. Then when I had Claude grade my app in a separate chat, it found 3
+# Dunkin shops still split off, because rstrip only took a ' off the end,
+# and in "DUNKIN' DONUTS" its in the middle. I patched that with one more
+# replace line, but by then the function had three special cases just for
+# apostrophes, so I rewrote it myself in a simpler way.
 #
-# The AIs version, kept here so you can compare,
+# The version I rewrote, the AIs with my patch marked, kept here so you can
+# compare,
 # def clean_name(name):
 #     name = name.upper().strip()
 #     name = name.split("#")[0]
 #     name = name.split("(")[0]
 #     name = name.split(" - ")[0]
+#     name = name.replace("' ", " ")  # my Dunkin patch
 #     name = name.strip().rstrip("'")
 #     return name.title().replace("'S", "'s")
 #
@@ -183,7 +195,7 @@ def show_shops(data, sort_by="score", ascending=False):
 #   rstrip for a ' at the end, my replace for a ' in the middle, and the
 #   'S fix after title()
 #   one strip at the end cleans both ends, instead of stripping twice
-# It went from 7 lines with 3 special cases to 4 lines with none. The
+# It went from 7 lines with 3 special cases to 5 lines with none. The
 # trade off is chain names lose their apostrophe, so it shows "Gregorys
 # Coffee", but now GREGORY'S and GREGORYS count as one chain, 16 shops
 # instead of 15, which I think matters more for comparing chains.
@@ -290,10 +302,11 @@ shops = shops[["dba", "nta", "latitude", "longitude", "score"]]
 # lines them up by ID, not by row order
 shops["violations"] = counts["violation"]
 shops["critical"] = counts["critical"]
-# A review of my app found this and I wrote the fix with pivot_table.
-# some shops had a health inspection and an admin check on the same day.
-# drop_duplicates kept whichever row came first, and if that was the admin
-# row the score was blank. max skips blanks, so this gets the real score.
+# Claude found this when I had it grade my app in a separate chat, and I
+# wrote the fix with pivot_table. Some shops had a health inspection and an
+# admin check on the same day. drop_duplicates kept whichever row came
+# first, and if that was the admin row the score was blank. max skips
+# blanks, so this gets the real score.
 scores = df.pivot_table(index="camis", values="score", aggfunc="max")
 shops["score"] = scores["score"]
 # turn the nta code into a neighborhood name with the dictionary at the top
@@ -394,17 +407,21 @@ else:
             st.metric("Worst score", int(worst))  # 82.0 shows as 82
 
     # The AI built this map from the ScatterplotLayer example in the
-    # st.pydeck_chart docs, since the lectures dont cover maps like this. A
-    # review pointed out that picking Inwood put every dot off screen and
-    # the dots were tiny, so now the map starts at the middle of the shops
-    # being shown and the dots never get smaller than 4 pixels.
+    # st.pydeck_chart docs, since the lectures dont cover maps like this.
+    # When I had Claude grade my app in a separate chat, it pointed out that
+    # picking Inwood put every dot off screen and the dots were tiny, so now
+    # the map starts at the middle of the shops being shown and the dots
+    # never get smaller than 4 pixels.
     st.pydeck_chart(
         pdk.Deck(
             # None lets Streamlit use its default map background
             map_style=None,
             # where the map starts, .mean() is the average latitude and
             # longitude of the shops shown, so its the middle of them, and
-            # zoom 12 is close enough to see the neighborhoods
+            # zoom 12 is close enough to see the neighborhoods. One downside,
+            # if the neighborhoods are far apart, like Inwood and Lower
+            # Manhattan, some shops start off screen and you have to zoom
+            # out with the minus button.
             initial_view_state=pdk.ViewState(
                 latitude=shown["latitude"].mean(),
                 longitude=shown["longitude"].mean(),
@@ -498,10 +515,12 @@ else:
              "how many shops a chain has before reading too much into a high "
              "number.")
     # readable column names for the table, column is "critical" or
-    # "violations" depending on the radio
+    # "violations" depending on the radio. The chain names are the index,
+    # so rename_axis is what changes that header from chain to Chain.
     st.dataframe(chain_table.rename(columns={column: words.capitalize(),
                                              "shops": "Shops",
-                                             "per shop": "Per shop"}))
+                                             "per shop": "Per shop"})
+                 .rename_axis("Chain"))
 
 # Question 3 - which shops in one neighborhood scored at or under a limit?
 st.header("Which shops in a neighborhood scored at or under your limit?")
