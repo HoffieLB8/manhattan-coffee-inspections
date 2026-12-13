@@ -54,7 +54,7 @@ import streamlit as st
 
 # The data only has nta codes like "MN17" for the neighborhood, which mean
 # nothing to a user. The AI gave me this dictionary to turn the codes into
-# names. I didnt just trust it, I checked each code against the NYC
+# names. I checked each code against the NYC
 # neighborhood guide PDF in my references to make sure every code matched
 # the right neighborhood. Its used with .map() further down.
 NEIGHBORHOODS = {
