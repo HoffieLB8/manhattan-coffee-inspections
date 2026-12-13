@@ -3,17 +3,17 @@
 #[DEPLOY]
 # Link: https://manhattan-coffee-inspections-6278qkwtwpjccmlr5yayt3.streamlit.app/
 #
-# Files, I only put analysis.py and the data folder in the GitHub repo,
-# and kept the CSV inside data/ with the exact same name,
-# since Streamlit's servers run Linux where capital letters in file names
-# matter. The data path is built from the folder this file is in
-# (APP_FOLDER), because when I ran it from VS Code it looked in the wrong
-# folder. That way it finds the CSV on my computer, on the server, or on
-# anyone else's computer.
-# Dependencies, I didn't need a requirements.txt. Streamlit Cloud already
-# installs Streamlit, and pandas and pydeck get installed along with it. My
-# charts use st.bar_chart and st.scatter_chart instead of Matplotlib, so
-# nothing else is needed. The repo is public for Streamlit's free hosting.
+# Files, I only put analysis.py and the data folder in the GitHub repo, and
+# kept the CSV inside data/ with the exact same name, since Streamlit's
+# servers run Linux where capital letters in file names matter. Ive used
+# Linux before, so I knew folder structure and exact paths matter a lot
+# there. The data path is built from the folder this file is in
+# (APP_FOLDER, see the INPUT_CHECK note further down), so it finds the CSV
+# on my computer, on the server, or on anyone elses computer.
+# Dependencies, I didnt need a requirements.txt. Streamlit Cloud already
+# installs Streamlit, and pandas and pydeck get installed along with it according to their website. My
+# charts use st.bar_chart instead of Matplotlib, so nothing else is needed.
+# The repo is public since Streamlit's free hosting deploys public repos.
 """
 Name: Landon Hofmeister
 CS230: Section 5
@@ -22,14 +22,20 @@ URL: https://manhattan-coffee-inspections-6278qkwtwpjccmlr5yayt3.streamlit.app/
 
 Description: An app for a new Manhattan resident who drinks a lot of
 coffee and wants to know which coffee shops near them are clean before
-picking a regular spot.
+picking a regular spot. It answers three questions. Which shops in my
+neighborhoods had violations, which coffee chains have the most
+violations per shop, and which shops in one neighborhood scored at or
+under a score I pick.
 
-AI used: Claude (Anthropic)
+AI used: Claude (Anthropic). I used it as a coding partner one feature at
+a time, then tested, changed, and commented the code myself.
 Other references:
-CS230 lectures 10, 12, 13, 14, 15, and 17
+CS230 lectures 5, 6, 7, 10, 11, 12, 13, 14, 15, and 17
 (https://bi3mer.github.io/lectures/cs230/)
-Streamlit docs for st.pydeck_chart, st.stop, st.bar_chart, and
-st.scatter_chart (https://docs.streamlit.io)
+Streamlit docs (https://docs.streamlit.io) for st.pydeck_chart, st.stop,
+the label and color options on st.bar_chart, and hide_index on
+st.dataframe
+Python docs for os.path.dirname and os.path.abspath
 NYC Health "Letter Grading for Restaurants" page on nyc.gov, for the
 A, B, and C score ranges
 NYC neighborhood guide, used to map the nta codes to neighborhood names
@@ -42,9 +48,11 @@ import pandas as pd
 import pydeck as pdk
 import streamlit as st
 
-# Neighborhood codes in the "nta" column mapped to readable names. Done by
-# using the PDF in the references to check the AI's work, matching each nta
-# code to the actual neighborhood it's in.
+# The data only has nta codes like "MN17" for the neighborhood, which mean
+# nothing to a user. The AI gave me this dictionary to turn the codes into
+# names. I didnt just trust it, I checked each code against the NYC
+# neighborhood guide PDF in my references to make sure every code matched
+# the right neighborhood. Its used with .map() further down.
 NEIGHBORHOODS = {
     "MN01": "Marble Hill-Inwood",
     "MN03": "Central Harlem North",
@@ -77,16 +85,21 @@ NEIGHBORHOODS = {
     "MN99": "Parks",
 }
 
-#[DICT_DRIVEN] REVISE - the AI's code used an if/else on the radio choice to
-# pick which column to filter on, and I ended up copying that same if/else a
-# second time for the clean shops button. I replaced both with this
-# dictionary. Each radio option points to the column it filters on, the
-# words used in the messages, and a short note on what it means. The radio
-# options, both filters, the message, the button, and the note all read from
-# here, so adding another option would only take one more entry.
-# Example, picking "Critical violations" gives column = "critical", so the
-# filter keeps shops where critical > 0. It also allowed for labels for
-# easier UI.
+#[DICT_DRIVEN] REVISE - the AI's first version used an if/else on the radio
+# choice to pick which column to filter on. When I built the clean shops
+# button I ended up copying that same if/else a second time, which meant if
+# I changed one I had to remember to change the other. So I replaced both
+# with this one dictionary. Each radio option is a key, and its value is
+# another dictionary, like the student records in lecture 13, that holds
+#   column, the column in shops to filter on
+#   words, how the option reads inside a sentence
+#   note, a short explanation shown under the radio
+# The radio options, the sidebar note, both filters, the empty message, the
+# button, and the Question 2 chart all read from here, so adding another
+# option would only take one more entry.
+# Example, picking "Critical violations" means
+# VIOLATION_TYPES["Critical violations"]["column"] is "critical", so the
+# filter keeps shops where critical > 0.
 VIOLATION_TYPES = {
     "Critical violations": {
         "column": "critical",
@@ -103,7 +116,9 @@ VIOLATION_TYPES = {
     },
 }
 
-# Readable names for the table columns, used by show_shops below.
+# Readable names for the table columns. The real column names like "dba"
+# (doing business as, which is the shops name) dont mean anything to a
+# user, so show_shops uses this to rename them.
 COLUMN_LABELS = {
     "dba": "Shop",
     "neighborhood": "Neighborhood",
@@ -113,64 +128,101 @@ COLUMN_LABELS = {
 }
 
 
-#[REUSE_FUNC] REVISE - the AI gave me the same st.dataframe code for the
-# main table and the clean shops table, with the same column list typed
-# twice. I turned it into one function. It picks the columns, renames them
-# with COLUMN_LABELS so the user sees "Shop" instead of "dba", sorts them,
-# and shows the table. By default it sorts by score with the worst shop on
-# top, and I pass ascending=True when I want the cleanest shops on top.
-# It's used for the Question 1 table, the clean shops table, and the
+#[REUSE_FUNC] REVISE - the AI gave me the same st.dataframe line for the
+# main table and the clean shops table, with the same column list typed out
+# twice and only the sort order different. I turned it into one function so
+# all the tables look the same and theres one place to change them. It
+# picks the columns, sorts them, renames them with COLUMN_LABELS so the user
+# sees "Shop" instead of "dba", and shows the table.
+# Default parameters are sort_by="score" and ascending=False, so by default
+# the worst score is on top. When I want the cleanest shops on top I just
+# pass ascending=True.
+# Used 3 times, the Question 1 table, the clean shops table, and the
 # Question 3 table.
+# hide_index=True hides the shop ID numbers (camis). I found that option in
+# the st.dataframe docs since the IDs mean nothing to a user.
 def show_shops(data, sort_by="score", ascending=False):
-    table = data[list(COLUMN_LABELS.keys())]
+    table = data[list(COLUMN_LABELS.keys())]  # just the 5 columns I want
     table = table.sort_values(sort_by, ascending=ascending)
     st.dataframe(table.rename(columns=COLUMN_LABELS), hide_index=True)
 
 
-#[STR_CLEAN] AUGMENT - the dba column is messy. One chain shows up as
-# "STARBUCKS", "STARBUCKS COFFEE # 26528", "STARBUCKS (BNY MELLON)" and
-# "STARBUCKS - CHARTWELLS", and Dunkin shows up as "DUNKIN'" and "DUNKIN".
-# The AI's first version of clean_name cut off the store numbers and notes.
-# When I checked the counts, Starbucks was still split into Starbucks,
-# Starbucks Coffee, and Starbucks Coffee Company, so I added make_chain
-# below to group names that start the same way.
-# Example, "STARBUCKS COFFEE # 71892" becomes "Starbucks Coffee", and then
-# make_chain turns that into "Starbucks".
+#[STR_CLEAN] AUGMENT - the dba column (the shop name) is messy. The same
+# chain shows up as "STARBUCKS", "STARBUCKS COFFEE # 26528",
+# "STARBUCKS (BNY MELLON)", and "STARBUCKS - CHARTWELLS", and Dunkin shows
+# up as both "DUNKIN'" and "DUNKIN". I asked AI to clean the names so I
+# could compare chains for Question 2. Its first version of clean_name only
+# cut off the store numbers and the notes. When I checked the counts it
+# still wasnt right, Starbucks was split into Starbucks with 111 shops,
+# Starbucks Coffee with 32, and Starbucks Coffee Company with 3. I noticed
+# they all start with Starbucks, so I had it add make_chain below to group
+# names that start the same way. After that Starbucks has 151 shops.
+# Step by step for "STARBUCKS COFFEE # 71892",
+#   upper and strip, "STARBUCKS COFFEE # 71892"
+#   split on "#", "STARBUCKS COFFEE "
+#   split on "(" and " - ", no change since it has neither
+#   strip and rstrip, "STARBUCKS COFFEE"
+#   title, "Starbucks Coffee"
+# and then make_chain turns "Starbucks Coffee" into "Starbucks".
 def clean_name(name):
-    name = name.upper().strip()
+    name = name.upper().strip()  # same case so names can be compared
     name = name.split("#")[0]  # cuts store numbers like "#49550"
     name = name.split("(")[0]  # cuts notes like "(BNY MELLON)"
     name = name.split(" - ")[0]  # cuts notes like "- CHARTWELLS"
-    name = name.strip().rstrip("'")  # "DUNKIN'" becomes "DUNKIN"
-    # title() turns "GREGORY'S" into "Gregory'S", so this fixes the 'S
+    # strip takes off leftover spaces, and rstrip("'") takes the ' off the
+    # end of "DUNKIN'". I looked up rstrip when I needed to take a character
+    # off just the right side.
+    name = name.strip().rstrip("'")
+    # title() makes it look normal, but it turns "GREGORY'S" into
+    # "Gregory'S", so replace fixes the 'S back to 's
     return name.title().replace("'S", "'s")
 
 
-# A shop belongs to a chain if its name starts with another shop's whole
-# name. This checks the first word, then the first two words, and so on,
-# and stops at the first match. Example, "Starbucks Coffee Company" checks
-# "Starbucks" first, which is another shop's full name, so it becomes
-# "Starbucks". One downside I found, two different shops can share starting
-# words, like "Drip" and "Drip Drop Cafe", and they get grouped together.
+# make_chain is the part I added. A shop belongs to a chain if its name
+# starts with another shops whole name. It splits the name into words and
+# checks the first word, then the first two words, and so on, and stops at
+# the first one that is another shops full name, so it always picks the
+# shortest match. known_names is the set of every cleaned name, built
+# further down, and checking "in" a set is the same as lecture 13.
+# Example, "Starbucks Coffee Company" has the words
+# ["Starbucks", "Coffee", "Company"]. When i is 1 it checks "Starbucks",
+# which is in known_names, so it returns "Starbucks".
+# If nothing matches it just returns the cleaned name, so one off shops
+# stay as they are.
+# One downside I found, two different shops can share starting words, like
+# "Drip" and "Drip Drop Cafe", and they get grouped together. Its rare so I
+# left it, but its worth knowing.
 def make_chain(name):
     name = clean_name(name)
     words = name.split()
+    # range starts at 1 and stops before len(words), so it never checks
+    # the full name against itself
     for i in range(1, len(words)):
-        start = " ".join(words[:i])
+        start = " ".join(words[:i])  # the first i words put back together
         if start in known_names:
             return start
     return name
 
 
-# load the data, each row is one violation
-#[INPUT_CHECK] AUGMENT - added a try/except around loading the data. The
-# app gets run on other computers, so if the data folder isn't next to this
-# file, read_csv raises FileNotFoundError and the app would just crash.
-# Now it shows a message saying what file is missing and where it should be.
-# st.stop() ends the script right there so nothing below tries to use df.
-# When I tested it, VS Code ran the app from a different folder, so
-# "data/..." pointed to the wrong place. APP_FOLDER is the folder this file
-# is in, so the data path works no matter where the app is started from.
+# load the data, each row in the CSV is one violation, not one shop
+#[INPUT_CHECK] AUGMENT - the AI's version just did pd.read_csv on the path.
+# The app gets run on other computers, so if the data folder isnt next to
+# this file, read_csv raises FileNotFoundError and the whole app crashes
+# with a red error. I wrapped it in try/except like lecture 10 so it shows a
+# message saying what file is missing and where it should be instead. I
+# used FileNotFoundError and not a bare except so it only catches the
+# missing file problem. st.stop() ends the script right there so nothing
+# below tries to use df, which would cause a second error. I found st.stop
+# in the Streamlit docs when I asked AI how to stop the app after an error.
+# When I tested it, I ran it from VS Code without opening the project
+# folder, and "data/..." pointed into VS Code's own folder, so the file
+# wasnt found. I put that into AI and it told me this is how it would be
+# handled, build the path from the folder this file is in. I looked up
+# os.path.dirname and os.path.abspath to understand it, and it was familiar
+# since Ive used Linux, where file paths and folder structure matter a lot.
+# __file__ is the path to this file, abspath makes it a full path, and
+# dirname takes off the file name so just the folder is left. Then
+# os.path.join adds "data" and the file name like in lecture 11.
 APP_FOLDER = os.path.dirname(os.path.abspath(__file__))
 DATA_PATH = os.path.join(APP_FOLDER, "data",
                          "manhattan_coffee_shop_violations.csv")
@@ -181,34 +233,39 @@ except FileNotFoundError:
              "data folder is in the same folder as this app.")
     st.stop()
 
-# Immediately rids of any shops without a location (lat, long) since
-# these wouldn't be able to map with a filter. I ran into the issue of some
-# still showing up and realized some had "0" as the location, hence why
-# those are dropped as well.
+# Drop any rows without a location (latitude, longitude) or neighborhood
+# code, since those cant go on the map or be filtered by neighborhood. I ran
+# into the issue of some still showing up and realized some had 0 as the
+# location instead of being blank, so those get dropped too.
 df = df.dropna(subset=["latitude", "longitude", "nta"])
 df = df[df["latitude"] > 0]
 
-# Add True/False columns to say yes violation, or no violation.
-# also helps since T/F is binary to then count easily
+# Add True/False columns for if a row has a violation and if its critical.
+# True counts as 1 and False as 0, so adding them up gives a count.
 df["violation"] = df["violation_code"].notna()
 df["critical"] = df["critical_flag"] == "Critical"
 
-# Count violations and critical violations
+# Count violations and critical violations for each shop. pivot_table makes
+# one row per shop ID (camis) and sums the True/False columns, which counts
+# the Trues. The AI first did this with groupby, and I had it redone with
+# pivot_table since thats what lecture 17 uses (dev log entry 1).
 counts = df.pivot_table(index="camis", values=["violation", "critical"],
                         aggfunc="sum")
 
-
-# keeps one row for each shop ID
+# keep one row for each shop ID, since every row for a shop has the same
+# name, location, and score
 shops = df.drop_duplicates(subset="camis").set_index("camis")
 shops = shops[["dba", "nta", "latitude", "longitude", "score"]]
-# mapping the counts to each shop, they line up by shop ID
+# add the counts to each shop. Both use the shop ID as the index, so pandas
+# lines them up by ID, not by row order
 shops["violations"] = counts["violation"]
 shops["critical"] = counts["critical"]
-# attach the neighborhood name
+# turn the nta code into a neighborhood name with the dictionary at the top
 shops["neighborhood"] = shops["nta"].map(NEIGHBORHOODS)
 
-# every cleaned name, so make_chain can check if a longer name starts with
-# another shop's name
+# every cleaned name as a set, so make_chain can check if a longer name
+# starts with another shops name. .apply runs the function on every name
+# like in lecture 15.
 known_names = set(shops["dba"].apply(clean_name))
 shops["chain"] = shops["dba"].apply(make_chain)
 
@@ -216,108 +273,143 @@ shops["chain"] = shops["dba"].apply(make_chain)
 hood_options = sorted(shops["neighborhood"].unique())
 
 st.title("Manhattan Coffee Shop Inspections")
-st.write("See which coffee shops had problems at their most recent NYC "
-         "health inspection. A higher score means more violations.")
+st.write("This app is for someone new to Manhattan picking a regular coffee "
+         "shop. It uses each shop's most recent NYC health inspection to "
+         "show which ones are clean. A higher inspection score means more "
+         "violations, so lower is better.")
 
+# The sidebar holds the filters for Question 1. The radio also changes what
+# Question 2 counts.
 with st.sidebar:
     st.header("Filters")
     picked = st.multiselect("Neighborhoods", hood_options,
                             default=["Midtown", "West Village"])
+    # list(VIOLATION_TYPES.keys()) gives the two option names, so the radio
+    # options come straight from the dictionary
     kind = st.radio("Show shops with", list(VIOLATION_TYPES.keys()))
-    st.write(VIOLATION_TYPES[kind]["note"])
+    st.write(VIOLATION_TYPES[kind]["note"])  # explains the picked option
 
-# Question 1: which shops in my neighborhoods had violations?
+# Question 1 - which shops in my neighborhoods had violations?
 st.header("Which shops in your neighborhoods had violations?")
 
-
-# isin keeps the shops in the neighborhoods the user picked. That gets its
-# own name so the filter below doesn't overwrite it, since the clean shops
-# button needs the shops with zero violations too.
+# isin keeps only the shops in the neighborhoods the user picked. That gets
+# its own name, shop_in_area, because the next filter used to overwrite it
+# and the clean shops button needs the shops with zero violations too (dev
+# log entry 2).
 shop_in_area = shops[shops["neighborhood"].isin(picked)]
+# pull the column and the wording for the picked option from the dictionary
 column = VIOLATION_TYPES[kind]["column"]
 words = VIOLATION_TYPES[kind]["words"]
+# keep the shops with at least one violation of the picked kind
 shown = shop_in_area[shop_in_area[column] > 0]
 
 #[INPUT_CHECK] AUGMENT - the AI's code only filtered the shops, so picking
-# nothing showed 0 shops, nan for the worst score, and an empty map. I added
-# these checks. If nothing is picked, the app asks for a neighborhood. If a
-# neighborhood is picked but nothing matches, that means no shop there had
-# that kind of violation, which is good news for the user, so it says that
-# and gives a button to see those clean shops sorted lowest score first.
+# no neighborhoods showed 0 shops, nan for the worst score, and an empty map
+# with no explanation. I added these checks. If nothing is picked, the app
+# asks for a neighborhood. If a neighborhood is picked but nothing matches,
+# like Manhattanville with Critical on, that means no shop there had that
+# kind of violation. Thats good news for my user, so it says that and gives
+# a button to see those clean shops, lowest score first.
+# At first I had one check, len(shown) == 0, with one message telling the
+# user to pick a neighborhood, which was wrong when they already had. These
+# are two different cases so they get two different checks. I also first
+# wrote the first check as len(shown) == 0 and len(picked) == 0, then
+# realized if picked is empty shown is always empty, so I cut it down.
 if len(picked) == 0:
     st.warning("Please pick at least one neighborhood.")
 elif len(shown) == 0:
     st.write(f"None of the shops in your neighborhoods had {words} at "
              "their last inspection.")
+    # st.button is only True on the run right after the click (lecture 14)
     if st.button(f"Show the shops with no {words}"):
+        # same filter as above but == 0, so it keeps the clean shops
         clean = shop_in_area[shop_in_area[column] == 0]
-        show_shops(clean, ascending=True)
+        show_shops(clean, ascending=True)  # cleanest first
 else:
-    #[MANUAL_CALC] AUGMENT - the AI's metric just used .max(). I wrote my
-    # own loop to find the worst (highest) score in the shops being shown,
-    # then check it against pandas .max(). Shops with no score are skipped,
-    # the same way .max() skips missing values.
-    # Example, scores [12, nan, 41, 7] makes worst go None, 12, 12, 41, 41.
+    #[MANUAL_CALC] AUGMENT - the AI's metric just used shown["score"].max().
+    # I wrote my own loop to find the worst (highest) score in the shops
+    # being shown, then compare it with pandas .max(). worst starts as None
+    # so the first real score becomes the starting point. Shops with no
+    # score (nan) get skipped with continue, the same way .max() skips
+    # missing values. If the two ever dont match the app shows a warning.
+    # Example, scores [12, nan, 41, 7] makes worst 12, then it skips nan,
+    # then worst becomes 41, then stays 41 since 7 is smaller.
     worst = None
     for score in shown["score"]:
         if pd.isna(score):
             continue  # no score, so skip it
         if worst is None or score > worst:
             worst = score
-    # comparing my loop with pandas, both should be the same number
-    same = worst == shown["score"].max()
+    # comparing my loop with pandas, they should be the same number
+    if worst is not None and worst != shown["score"].max():
+        st.warning("My worst score loop doesn't match pandas .max().")
 
-    left, right = st.columns(2)  # split into two side-by-side
+    left, right = st.columns(2)  # two metrics side by side
     with left:
         st.metric("Shops", len(shown))
     with right:
         if worst is None:
             st.metric("Worst score", "No score")
         else:
-            st.metric("Worst score", int(worst))
-    st.write(f"Worst score check, my loop matches pandas .max(): {same}")
+            st.metric("Worst score", int(worst))  # 82.0 shows as 82
 
-    # Map setup based on the ScatterplotLayer example in the Streamlit docs
+    # Map setup based on the ScatterplotLayer example in the Streamlit
+    # st.pydeck_chart docs. The lectures dont cover maps like this, so I
+    # worked from that example and changed the settings for my data.
     st.pydeck_chart(
         pdk.Deck(
+            # None lets Streamlit use its default map background
             map_style=None,
+            # where the map starts, centered on Midtown and zoomed in
+            # enough to see the neighborhoods
             initial_view_state=pdk.ViewState(
                 latitude=40.758,
                 longitude=-73.985,
                 zoom=12,
             ),
             layers=[
+                # ScatterplotLayer draws one dot for each row of shown
                 pdk.Layer(
                     "ScatterplotLayer",
                     data=shown,
+                    # pydeck wants longitude first, then latitude
                     get_position="[longitude, latitude]",
+                    # red, and 160 out of 255 makes the dots a little see
+                    # through when they overlap
                     get_color="[200, 30, 0, 160]",
-                    get_radius=40,
-                    pickable=True,
+                    get_radius=40,  # dot size in meters
+                    pickable=True,  # lets you hover a dot for the tooltip
                 ),
             ],
+            # hover text, the {} parts pull from each shops columns
             tooltip={"text": ("{dba}\nScore: {score}\n"
                               "Violations: {violations} "
                               "({critical} critical)")},
         )
     )
 
+    # the table under the map, worst score on top by default
     show_shops(shown)
 
-# Question 2: which chains have the most violations per shop?
+# Question 2 - which chains have the most violations per shop?
 st.header("Which coffee chains have the most violations per shop?")
 st.write("This compares chains across all of Manhattan, not just the "
          "neighborhoods you picked. A chain here is any name with 2 or more "
          "shops. It uses the same choice as the sidebar, so right now it's "
          f"counting {words}.")
 
+# how many shops each chain has, biggest first. value_counts is from
+# lecture 15.
 shops_per_chain = shops["chain"].value_counts()
 
 #[LIST_COMP] IDENTIFY & EXPLAIN - the AI wrote this to build the chain
-# choices for the multiselect. shops_per_chain has each chain name and how
-# many shops it has, biggest first. The list comprehension goes through each
-# (chain, count) pair and keeps the chain name only if it has 2 or more
-# shops, since one shop isn't really a chain.
+# choices for the multiselect, and I kept it because its the same shape as
+# the list comprehension example in the assignment. shops_per_chain has each
+# chain name and how many shops it has. .items() gives each (chain, count)
+# pair, and the if keeps the chain name only if it has 2 or more shops,
+# since one shop isnt really a chain. shops_per_chain is already biggest
+# first, so chain_options[:5] below gives the 5 biggest chains as the
+# default.
 # Example, {"Starbucks": 151, "Blank Street": 30, "Abraco": 1} becomes
 # ["Starbucks", "Blank Street"]
 chain_options = [chain for chain, count in shops_per_chain.items()
@@ -329,15 +421,24 @@ picked_chains = st.multiselect("Chains to compare", chain_options,
 if len(picked_chains) == 0:
     st.warning("Pick at least one chain to compare.")
 else:
-    # one row per chain, adding up the violations for the picked column
+    # one row per chain, adding up the picked column for every shop in the
+    # chain. column comes from VIOLATION_TYPES, so this follows the radio.
     chain_table = shops[shops["chain"].isin(picked_chains)].pivot_table(
         index="chain", values=column, aggfunc="sum")
-    # shops_per_chain lines up with chain_table by chain name
+    # shops_per_chain and chain_table both use the chain name as the index,
+    # so pandas lines the shop counts up with the right chain
     chain_table["shops"] = shops_per_chain
+    # violations per shop, so a big chain like Starbucks isnt the worst just
+    # because it has more shops. Example, Dunkin has 17 critical violations
+    # across 16 shops, so 17 / 16 rounds to 1.06.
     chain_table["per shop"] = (chain_table[column]
                                / chain_table["shops"]).round(2)
     chain_table = chain_table.sort_values("per shop", ascending=False)
 
+    # st.bar_chart doesnt take a title, so the subheader works as one. I
+    # found the x_label, y_label, and color options in the st.bar_chart
+    # docs. The y label changes with the radio through words.
+    st.subheader(f"{words.capitalize()} per shop, by chain")
     st.bar_chart(chain_table, y="per shop", x_label="Chain",
                  y_label=f"{words.capitalize()} per shop",
                  color="#b03a2e")
@@ -346,54 +447,61 @@ else:
              "chain has before reading too much into a high number.")
     st.dataframe(chain_table)
 
-# Question 3: which shops in one neighborhood scored at or under a limit?
+# Question 3 - which shops in one neighborhood scored at or under a limit?
 st.header("Which shops in a neighborhood scored at or under your limit?")
 st.write("NYC turns the inspection score into a letter grade. 0 to 13 "
          "points is an A, 14 to 27 is a B, and 28 or more is a C, so lower "
          "is better. The slider starts at 13, the highest score that still "
          "gets an A.")
 
+# the selectbox starts on Midtown, .index finds where Midtown is in the list
 hood = st.selectbox("Neighborhood", hood_options,
                     index=hood_options.index("Midtown"))
+# the slider goes from 0 to the highest score in the data and starts at 13
 max_score = st.slider("Highest score you'd accept", 0,
                       int(shops["score"].max()), 13)
 
 in_hood = shops[shops["neighborhood"] == hood]
 # shops with no score had an administrative inspection, not a health one,
-# so they can't be compared to the slider
+# so they cant be compared to the slider. notna keeps the ones with a score.
 scored = in_hood[in_hood["score"].notna()]
 passing = scored[scored["score"] <= max_score]
 
 st.write(f"{len(passing)} of {len(scored)} scored shops in {hood} got "
          f"{max_score} points or less.")
+
+# Count how many scored shops in the neighborhood fall in each score range,
+# using the NYC grade cutoffs, so the user can see how the area does
+# overall before picking a shop. Each score adds 1 to its range in the
+# dictionary.
+# Example, scores [4, 20, 13, 35] gives A range 2, B range 1, C range 1.
+grade_counts = {"A range (0-13)": 0, "B range (14-27)": 0,
+                "C range (28+)": 0}
+for score in scored["score"]:
+    if score <= 13:
+        grade_counts["A range (0-13)"] += 1
+    elif score <= 27:
+        grade_counts["B range (14-27)"] += 1
+    else:
+        grade_counts["C range (28+)"] += 1
+# turn the dictionary into a table so st.bar_chart can draw it
+grade_table = pd.DataFrame({"Score range": list(grade_counts.keys()),
+                            "Shops": list(grade_counts.values())})
+if len(scored) > 0:
+    st.subheader(f"Shops in {hood} by score range")
+    st.bar_chart(grade_table, x="Score range", y="Shops",
+                 x_label="Score range (inspection points)",
+                 y_label="Number of shops", color="#2e7d32")
+
 no_score = len(in_hood) - len(scored)
 if no_score > 0:
     st.write(f"{no_score} shops in {hood} aren't counted because they have "
              "no score. Their inspection was an administrative check, like "
              "posted signs or calorie labels, not a health inspection.")
 
+# the shops at or under the limit, cleanest first
 if len(passing) == 0:
     st.warning(f"No shops in {hood} scored {max_score} or less. Try "
                "moving the slider up.")
 else:
     show_shops(passing, ascending=True)
-
-if len(scored) > 0:
-    # label each shop as at or under the user's limit, or over it, so the
-    # chart can color the dots and show a legend
-    results = []
-    for score in scored["score"]:
-        if score <= max_score:
-            results.append("At or under")
-        else:
-            results.append("Over")
-    # one dot per shop
-    chart_data = pd.DataFrame({
-        "Score": scored["score"],
-        "Violations": scored["violations"],
-        "Compared to your limit": results,
-    })
-    st.scatter_chart(chart_data, x="Score", y="Violations",
-                     color="Compared to your limit", size=60,
-                     x_label="Inspection score (points, lower is better)",
-                     y_label="Violations at last inspection")
