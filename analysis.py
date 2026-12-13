@@ -11,9 +11,9 @@
 # (APP_FOLDER, see the INPUT_CHECK note further down), so it finds the CSV
 # on my computer, on the server, or on anyone elses computer.
 # Dependencies, I didnt need a requirements.txt. Streamlit Cloud already
-# installs Streamlit, and pandas and pydeck get installed along with it according to their website. My
-# charts use st.bar_chart instead of Matplotlib, so nothing else is needed.
-# The repo is public since Streamlit's free hosting deploys public repos.
+# installs Streamlit, and pandas and pydeck get installed along with it,
+# according to their website. My charts use st.bar_chart, not Matplotlib,
+# so nothing else is needed. The repo is public for Streamlit's free hosting.
 """
 Name: Landon Hofmeister
 CS230: Section 5
@@ -27,8 +27,8 @@ neighborhoods had violations, which coffee chains have the most
 violations per shop, and which shops in one neighborhood scored at or
 under a score I pick.
 
-AI used: Claude (Anthropic). I used it as a coding partner one feature at
-a time, then tested, changed, and commented the code myself.
+AI used: Claude (Anthropic) one feature at a time, and Gemini (Google) to
+try a select all option I didn't keep. I tested and commented it all myself.
 Other references:
 CS230 lectures 5, 6, 7, 10, 11, 12, 13, 14, 15, and 17
 (https://bi3mer.github.io/lectures/cs230/)
@@ -128,12 +128,12 @@ COLUMN_LABELS = {
 }
 
 
-#[REUSE_FUNC] REVISE - the AI gave me the same st.dataframe line for the
-# main table and the clean shops table, with the same column list typed out
-# twice and only the sort order different. I turned it into one function so
-# all the tables look the same and theres one place to change them. It
-# picks the columns, sorts them, renames them with COLUMN_LABELS so the user
-# sees "Shop" instead of "dba", and shows the table.
+#[REUSE_FUNC] REVISE - the AI's table code was one long st.dataframe line,
+# and I copied it for the clean shops table, so the same column list was
+# typed out twice with only the sort order different. I turned it into one
+# function so all the tables look the same and theres one place to change
+# it. It picks the columns, sorts them, renames them with COLUMN_LABELS so
+# the user sees "Shop" instead of "dba", and shows the table.
 # Default parameters are sort_by="score" and ascending=False, so by default
 # the worst score is on top. When I want the cleanest shops on top I just
 # pass ascending=True.
@@ -194,11 +194,11 @@ def clean_name(name):
 # left it, but its worth knowing.
 def make_chain(name):
     name = clean_name(name)
-    words = name.split()
-    # range starts at 1 and stops before len(words), so it never checks
-    # the full name against itself
-    for i in range(1, len(words)):
-        start = " ".join(words[:i])  # the first i words put back together
+    name_words = name.split()
+    # range starts at 1 and stops before len(name_words), so it never
+    # checks the full name against itself
+    for i in range(1, len(name_words)):
+        start = " ".join(name_words[:i])  # first i words joined back up
         if start in known_names:
             return start
     return name
@@ -272,7 +272,7 @@ shops["chain"] = shops["dba"].apply(make_chain)
 # neighborhood names in ABC order, used by the sidebar and Question 3
 hood_options = sorted(shops["neighborhood"].unique())
 
-st.title("Manhattan Coffee Shop Inspections")
+st.title("Manhattan Coffee Shop Inspections")  # first thing on the page
 st.write("This app is for someone new to Manhattan picking a regular coffee "
          "shop. It uses each shop's most recent NYC health inspection to "
          "show which ones are clean. A higher inspection score means more "
@@ -368,10 +368,10 @@ else:
                 zoom=12,
             ),
             layers=[
-                # ScatterplotLayer draws one dot for each row of shown
+                # one dot per row of shown, missing scores say No score
                 pdk.Layer(
                     "ScatterplotLayer",
-                    data=shown,
+                    data=shown.fillna({"score": "No score"}),
                     # pydeck wants longitude first, then latitude
                     get_position="[longitude, latitude]",
                     # red, and 160 out of 255 makes the dots a little see
@@ -403,10 +403,10 @@ st.write("This compares chains across all of Manhattan, not just the "
 shops_per_chain = shops["chain"].value_counts()
 
 #[LIST_COMP] IDENTIFY & EXPLAIN - the AI wrote this to build the chain
-# choices for the multiselect, and I kept it because its the same shape as
-# the list comprehension example in the assignment. shops_per_chain has each
-# chain name and how many shops it has. .items() gives each (chain, count)
-# pair, and the if keeps the chain name only if it has 2 or more shops,
+# choices for the multiselect. I had it use .items() so its the same shape
+# as the list comprehension example in the assignment. shops_per_chain has
+# each chain name and how many shops it has. .items() gives each
+# (chain, count) pair, and the if keeps the chain name if it has 2+ shops,
 # since one shop isnt really a chain. shops_per_chain is already biggest
 # first, so chain_options[:5] below gives the 5 biggest chains as the
 # default.
@@ -418,7 +418,7 @@ chain_options = [chain for chain, count in shops_per_chain.items()
 picked_chains = st.multiselect("Chains to compare", chain_options,
                                default=chain_options[:5])
 
-if len(picked_chains) == 0:
+if len(picked_chains) == 0:  # no chains picked, so no chart
     st.warning("Pick at least one chain to compare.")
 else:
     # one row per chain, adding up the picked column for every shop in the
@@ -493,7 +493,7 @@ if len(scored) > 0:
                  x_label="Score range (inspection points)",
                  y_label="Number of shops", color="#2e7d32")
 
-no_score = len(in_hood) - len(scored)
+no_score = len(in_hood) - len(scored)  # shops left out for having no score
 if no_score > 0:
     st.write(f"{no_score} shops in {hood} aren't counted because they have "
              "no score. Their inspection was an administrative check, like "
